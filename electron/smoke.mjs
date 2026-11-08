@@ -35,9 +35,9 @@ const child = spawn(EXE, ['--smoke-out', RESULT], {
   stdio: 'ignore',
 });
 const timer = setTimeout(() => {
-  console.log('自检超时（40 s），终止进程');
+  console.log('自检超时（100 s），终止进程');
   child.kill();
-}, 40000);
+}, 100000);
 
 child.on('exit', (code) => {
   clearTimeout(timer);
@@ -55,6 +55,7 @@ child.on('exit', (code) => {
   }
 
   check('页面已加载（时间轴信息）', /\d+ 轨/.test(result.info || ''), result.info);
+  check('示例含实际片段', /[1-9]\d* 片段/.test(result.info || ''), result.info);
   check('音频引擎运行', /运行中/.test(result.engine || ''), result.engine);
   check('播放推进', result.position !== '1.1', `position=${result.position}`);
   check('导出成功提示', /已导出 WAV/.test(result.status || ''), result.status);
@@ -69,6 +70,9 @@ child.on('exit', (code) => {
     const sampleRate = buf.readUInt32LE(24);
     const bits = buf.readUInt16LE(34);
     const dataBytes = buf.readUInt32LE(40);
+    let peak = 0;
+    for (let i = 44; i + 1 < buf.length; i += 2) peak = Math.max(peak, Math.abs(buf.readInt16LE(i)));
+    check('示例导出非静音', peak > 100, `PCM peak=${peak}`);
     check(
       'WAV 头合法（RIFF/WAVE · 48 kHz · 16-bit · 时长 > 0）',
       buf.toString('ascii', 0, 4) === 'RIFF' &&

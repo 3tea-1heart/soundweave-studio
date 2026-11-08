@@ -1,11 +1,13 @@
 {
   "name": "soundweave-studio",
   "private": true,
-  "version": "0.7.2",
+  "version": "0.7.6",
   "type": "module",
   "main": "electron/main.cjs",
   "description": "声织 SoundWeave - 轻量音色编曲工作站",
   "scripts": {
+    "test": "node tools/verify.mjs",
+    "test:reliability": "node tools/reliability-tests.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173 --strictPort",

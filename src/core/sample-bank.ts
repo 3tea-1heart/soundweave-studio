@@ -94,7 +94,7 @@ function readPcm16Mono(buffer: ArrayBuffer): { data: Int16Array; sampleRate: num
 /** 下载并解码一个采样库；网络/格式异常会抛错，由调用方回退到合成音源 */
 export async function fetchBank(bank: BankDef): Promise<LoadedBank> {
   const requests = bank.samples.map(async (spec) => {
-    const res = await fetch(spec.file);
+    const res = await fetch(spec.file.split('/').map(encodeURIComponent).join('/'));
     if (!res.ok) throw new Error(`采样 ${spec.file} 加载失败：HTTP ${res.status}`);
     const parsed = readPcm16Mono(await res.arrayBuffer());
     return { ...spec, sampleRate: parsed.sampleRate, data: parsed.data };

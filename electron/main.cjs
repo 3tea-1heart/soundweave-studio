@@ -111,12 +111,14 @@ function runSmoke(win, outPath) {
     }
     app.exit(payload.ok ? 0 : 1);
   };
-  const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), 20000);
+  const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), 90000);
   win.webContents.once('did-finish-load', () => {
     setTimeout(async () => {
       try {
         const data = await win.webContents.executeJavaScript(`(async () => {
           const q = (id) => (document.getElementById(id)?.textContent ?? '').trim();
+          document.querySelector('[data-tab="demos"]').click();
+          document.querySelector('.demo-load').click();
           document.getElementById('btn-play').click();
           await new Promise((r) => setTimeout(r, 1800));
           document.getElementById('btn-play').click();

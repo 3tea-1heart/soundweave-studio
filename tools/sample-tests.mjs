@@ -24,7 +24,7 @@ function check(name, cond, detail = '') {
 
 /** 用 fs 支撑 fetch，让真正的 loader（sample-bank.ts）在 Node 里跑起来 */
 globalThis.fetch = async (url) => {
-  const rel = String(url).replace(/^samples\//, '');
+  const rel = decodeURIComponent(String(url)).replace(/^samples\//, '');
   const file = path.join('public', 'samples', rel);
   if (!fs.existsSync(file)) return new Response('', { status: 404 });
   return new Response(fs.readFileSync(file), { status: 200 });

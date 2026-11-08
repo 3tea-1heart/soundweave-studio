@@ -73,7 +73,7 @@ export const PARAM_DEFS: Record<InstrumentType, ParamDef[]> = {
     drive, chorus, octave,
   ],
   synth: [
-    { key: 'wave', label: '波形 (0 锯/1 方)', min: 0, max: 1, step: 1 },
+    { key: 'wave', label: '波形 (0 锯/1 方/2 三角)', min: 0, max: 2, step: 1 },
     { key: 'cutoff', label: '滤波截止', min: 100, max: 6000, step: 1, unit: 'Hz' },
     { key: 'resonance', label: '共振', min: 0, max: 1, step: 0.01 },
     { key: 'filterEnv', label: '滤波包络', min: 0, max: 1, step: 0.01 },
@@ -89,7 +89,7 @@ export const PARAM_DEFS: Record<InstrumentType, ParamDef[]> = {
     drive, tone, chorus, octave,
   ],
   bass: [
-    { key: 'wave', label: '波形 (0 锯/1 方)', min: 0, max: 1, step: 1 },
+    { key: 'wave', label: '波形 (0 锯/1 方/2 三角)', min: 0, max: 2, step: 1 },
     { key: 'cutoff', label: '滤波截止', min: 80, max: 3000, step: 1, unit: 'Hz' },
     { key: 'resonance', label: '共振', min: 0, max: 1, step: 0.01 },
     { key: 'filterEnv', label: '滤波包络', min: 0, max: 1, step: 0.01 },
@@ -118,3 +118,19 @@ export const DRUM_NAMES: Record<number, string> = {
 };
 
 export const DRUM_ORDER = [36, 38, 42, 44, 49, 45, 51, 50];
+
+// Performance controls: opt-in, preserving existing presets.
+for (const type of ['synth', 'bass'] as const) {
+  Object.assign(DEFAULT_PARAMS[type], { legato: 0, glide: 0, glideRate: 0 });
+  PARAM_DEFS[type].push(
+    { key: 'legato', label: '连奏（0 多音 / 1 单音）', min: 0, max: 1, step: 1 },
+    { key: 'glide', label: '滑音时间（速率模式为每八度）', min: 0, max: 2, step: 0.01, unit: 's' },
+    { key: 'glideRate', label: '滑音（0 固定时长 / 1 固定速率）', min: 0, max: 1, step: 1 });
+}
+for (const type of ['piano', 'guitar', 'bass', 'drum'] as const) {
+  Object.assign(DEFAULT_PARAMS[type], { sampleRelease: 0.14, loopFade: 0, velocityCurve: 1 });
+  PARAM_DEFS[type].push(
+    { key: 'sampleRelease', label: '采样释音', min: 0.02, max: 2, step: 0.01, unit: 's' },
+    { key: 'loopFade', label: '采样循环衔接', min: 0, max: 0.05, step: 0.001, unit: 's' },
+    { key: 'velocityCurve', label: '采样力度曲线', min: 0.5, max: 2, step: 0.05 });
+}

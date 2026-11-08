@@ -139,7 +139,7 @@ export const PRESETS: Preset[] = [
   p('bass-reso', '共振脉冲', '合成贝斯', 'bass', { wave: 1, cutoff: 380, resonance: 0.8, sub: 0.15, drive: 0.3, detune: 1, decay: 0.12, sustain: 0.1, release: 0.12, filterEnv: 1.0, octave: -12, attack: 0.003, pulseWidth: 0.35 }, 'bass',
     '极短脉冲与强共振，适合电子律动。', ['脉冲', '电子'], 'C1–C4'),
 
-  // ---- 主音 / 拨弦 10 ----
+  // ---- 主音 / 拨弦 12 ----
   p('lead-bright', '明亮主音', '主音/拨弦', 'synth', { wave: 0, cutoff: 1900, resonance: 0.28, drive: 0.12, detune: 6, sub: 0.08, attack: 0.015, decay: 0.35, sustain: 0.3, release: 0.25, filterEnv: 0.6, lfoDepth: 0.05 }, 'lead',
     '清晰的锯齿主音，适合旋律。', ['主音', '锯齿'], 'C3–C6'),
   p('lead-square', '方波主音', '主音/拨弦', 'synth', { wave: 1, cutoff: 1500, resonance: 0.3, drive: 0.15, detune: 5, sub: 0.1, attack: 0.012, decay: 0.3, sustain: 0.32, release: 0.22, filterEnv: 0.5, pulseWidth: 0.45 }, 'lead',
@@ -160,6 +160,10 @@ export const PRESETS: Preset[] = [
     '短促有力的和弦 stab。', ['stab', '节奏'], 'C3–C6'),
   p('lead-air', '空气口哨', '主音/拨弦', 'synth', { wave: 0, cutoff: 2400, resonance: 0.12, drive: 0.02, detune: 1, sub: 0.0, attack: 0.12, decay: 0.6, sustain: 0.55, release: 0.5, filterEnv: 0.15, lfoDepth: 0.18, lfoRate: 6 }, 'lead',
     '轻飘的单线主音，像口哨与气声。', ['气声', '单线'], 'C4–C6'),
+  p('lead-8bit', '8-bit 芯片', '主音/拨弦', 'synth', { wave: 1, cutoff: 6000, resonance: 0, drive: 0, detune: 0, sub: 0, attack: 0.001, decay: 0.16, sustain: 0.32, release: 0.06, filterEnv: 0, lfoDepth: 0, tremolo: 0, pulseWidth: 0.5 }, 'lead',
+    '复古 8-bit 游戏机方波主音，硬边、短促、无滤波，适合 chiptune 旋律与快琶音。', ['8-bit', 'chiptune', '复古', '方波', '芯片'], 'C3–C7'),
+  p('lead-8bit-tri', '8-bit 三角波', '主音/拨弦', 'synth', { wave: 2, cutoff: 6000, resonance: 0, drive: 0, detune: 0, sub: 0, attack: 0.001, decay: 0.16, sustain: 0.32, release: 0.05, filterEnv: 0, lfoDepth: 0, tremolo: 0 }, 'lead',
+    '复古 8-bit 游戏机三角波，比方波更圆润柔和，适合低音旋律与芯片主旋律。', ['8-bit', 'chiptune', '复古', '三角波', '芯片'], 'C3–C6'),
 
   // ---- 铺底 / 纹理 12 ----
   p('pad-warm', '温暖铺底', '铺底/纹理', 'synth', { wave: 0, cutoff: 700, resonance: 0.2, drive: 0.06, detune: 9, sub: 0.35, attack: 0.5, decay: 1.2, sustain: 0.65, release: 1.2, filterEnv: 0.2, lfoDepth: 0.08, chorus: 0.3 }, 'pad',
@@ -205,7 +209,7 @@ export const PRESETS: Preset[] = [
   p('exp-siren', '警笛扫频', '实验/音效', 'synth', { wave: 1, cutoff: 2200, resonance: 0.45, drive: 0.2, detune: 0, sub: 0.05, attack: 0.15, decay: 1.4, sustain: 0.45, release: 0.5, filterEnv: 0.1, lfoRate: 1.8, lfoDepth: 0.8, pulseWidth: 0.3 }, 'experimental',
     '缓慢扫频的警笛感，适合转场。', ['扫频', '转场'], 'C3–C6'),
 
-  // ---- 鼓组 4 ----
+  // ---- 鼓组 5 ----
   p('drum-house', '电子鼓 House', '鼓组', 'drum', { punch: 0.72, decay: 0.5, toneShift: 0.55, drive: 0.15 }, 'drum',
     '清晰有力的电子鼓组，适合四拍舞曲。', ['电子', 'house'], 'GM 鼓映射'),
   p('drum-lofi', 'Lo-fi 鼓', '鼓组', 'drum', { punch: 0.4, decay: 0.62, toneShift: 0.36, drive: 0.28 }, 'drum',
@@ -214,6 +218,8 @@ export const PRESETS: Preset[] = [
     '瞬态极强、偏硬的鼓组。', ['硬核', '瞬态'], 'GM 鼓映射'),
   p('drum-exp', '实验鼓', '鼓组', 'drum', { punch: 0.55, decay: 0.75, toneShift: 0.78, drive: 0.42 }, 'drum',
     '偏高频、带失真的实验鼓组。', ['实验', '失真'], 'GM 鼓映射'),
+  p('drum-8bit', '8-bit 芯片鼓', '鼓组', 'drum', { punch: 0.85, decay: 0.3, toneShift: 0.75, drive: 0 }, 'drum',
+    '复古 8-bit 游戏机打击乐，短促干净、高频噪声感，适合 chiptune 节奏。', ['8-bit', 'chiptune', '复古', '打击', '芯片'], 'GM 鼓映射'),
 
   // ---- 采样音源（真实乐器录音，v0.7.2）----
   p('piano-upright-kw', '立式钢琴 KW（采样）', '钢琴/贝斯', 'piano', {}, 'sampled',

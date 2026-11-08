@@ -1,3 +1,4 @@
+import { recoveryStore } from './core/recovery-store';
 import './style.css';
 import type { Project, Track, Clip, Note, InstrumentType, AutomationLane, Preset, PresetFx } from './core/types';
 import { engine } from './core/audio-engine';
@@ -138,8 +139,8 @@ class App implements AppUi {
   /** 上一次成功导入的素材与时刻：吞掉同一次操作被连派两遍的 change 事件 */
   private lastImport: { assetId: string; at: number } | null = null;
 
-  constructor() {
-    const restored = loadAutosave();
+  constructor(recovery: Project | null = null, recoveryError = false) {
+    const restored = recovery || loadAutosave();
     this.project = restored || normalizeProject(createEmptyProject());
     this.selectedTrackId = this.project.tracks[0]?.id ?? null;
     this.selectedClipId = this.project.clips[0]?.id ?? null;
@@ -187,6 +188,7 @@ class App implements AppUi {
     this.refresh();
     this.updatePositionLabel();
     this.requestFrame();
+    if (recoveryError) this.notify('完整自动恢复不可用，请手动保存工程以保留音频', 'warn');
     window.addEventListener('beforeunload', () => this.saveLocal());
     if (restored) {
       const missing = this.missingAssetCount();
@@ -645,7 +647,8 @@ class App implements AppUi {
     const stats = result.stats;
     this.adoptProject(
       normalizeProject(result.project),
-      `已生成「${result.project.name}」· ${stats.trackCount} 轨 · ${stats.eventCount} 音符 · ${Math.round(stats.totalSeconds)} 秒`,
+      `已生成「${result.project.name}」· ${stats.trackCount} 轨 · ${stats.eventCount} 音符 · ${Math.round(stats.totalSeconds)} 秒（可撤销）`,
+      true,
     );
   }
 
@@ -980,11 +983,13 @@ class App implements AppUi {
   }
 
   // ---------------- project lifecycle ----------------
-  private adoptProject(p: Project, message: string): void {
+  private adoptProject(p: Project, message: string, undoable = false): void {
+    if (undoable) this.history.push(this.project);
     this.scheduler.stop();
     engine.allNotesOff();
     this.project = normalizeProject(p);
-    this.history.reset(this.project);
+    if (undoable) this.history.push(this.project);
+    else this.history.reset(this.project);
     if (!findTrack(this.project, this.selectedTrackId)) {
       this.selectedTrackId = this.project.tracks[0]?.id ?? null;
     }
@@ -1045,15 +1050,12 @@ class App implements AppUi {
   }
 
   private saveLocal(): void {
-    try {
-      // 自动保存剔除 PCM（体积可达数十 MB，会撑爆 localStorage）；手动保存仍内嵌素材
-      const snapshot = { ...this.project, audioAssets: stripAssetData(this.project.audioAssets || []) };
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(snapshot));
-    } catch {
-      /* 存储不可用或超限时忽略，手动保存仍可使用 */
-    }
+    const snapshot = { ...this.project, audioAssets: stripAssetData(this.project.audioAssets || []) };
+    void recoveryStore.save(this.project).then(() => {
+      // Legacy fallback is updated only after the complete transaction commits.
+      try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(snapshot)); } catch { /* IndexedDB remains authoritative */ }
+    }).catch(() => this.notify('自动保存失败，请手动保存工程文件', 'warn'));
   }
-
   private queueSave(): void {
     if (this.saveTimer) return;
     this.saveTimer = window.setTimeout(() => {
@@ -1769,4 +1771,4 @@ class App implements AppUi {
   }
 }
 
-new App();
+void recoveryStore.load().then(p => new App(p ? normalizeProject(parseProject(JSON.stringify(p))) : null)).catch(() => new App(null, true));

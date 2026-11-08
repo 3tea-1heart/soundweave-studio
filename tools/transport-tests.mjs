@@ -301,7 +301,7 @@ await record('变速：120→60→180 BPM 位置连续，不跳拍', async () =>
   s.setTempo(180);
   const after = s.currentBeat();
   assert.ok(after >= before + 0.95, `180 BPM 锚点后不应倒退，实际 ${after.toFixed(3)}`);
-  assert.equal(notesOf(h.log).length, 1, '变速后不应重新触发正在持续的旧音');
+  assert.equal(notesOf(h.log).length, 3, '每次变速取消旧声部后，应按剩余时值追赶一次持续音');
 });
 
 // ---------------------------------------------------------------- 8. 离线 solo / 分轨

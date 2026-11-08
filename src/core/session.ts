@@ -31,6 +31,7 @@ export function plannedNoteStarts(
   fromBeat: number,
   toBeat: number,
   passEndBeat = Infinity,
+  chase = false,
 ): PlannedNote[] {
   const out: PlannedNote[] = [];
   const trackIndex = new Map<string, number>();
@@ -46,7 +47,7 @@ export function plannedNoteStarts(
       const absEnd = absStart + note.length;
       if (absEnd <= clip.start || absStart >= clipEnd) continue;
       // 起点被片段裁剪时，以片段起点作为可见起点
-      const start = Math.max(absStart, clip.start);
+      const start = Math.max(absStart, clip.start, chase ? fromBeat : -Infinity);
       if (start < fromBeat || start >= toBeat) continue;
       const end = Math.min(absEnd, clipEnd, passEndBeat);
       if (end <= start) continue;
@@ -84,6 +85,7 @@ export function plannedAudioStarts(
   fromBeat: number,
   toBeat: number,
   passEndBeat = Infinity,
+  chase = false,
 ): PlannedAudio[] {
   const out: PlannedAudio[] = [];
   const trackIndex = new Map<string, number>();
@@ -93,7 +95,7 @@ export function plannedAudioStarts(
     if (!audio) continue;
     const ti = trackIndex.get(clip.trackId);
     if (ti === undefined) continue;
-    const start = clip.start;
+    const start = chase ? Math.max(clip.start, fromBeat) : clip.start;
     if (start < fromBeat || start >= toBeat) continue;
     const end = Math.min(clip.start + clip.length, passEndBeat);
     if (end <= start) continue;
@@ -103,7 +105,7 @@ export function plannedAudioStarts(
       assetId: audio.assetId,
       startBeat: start,
       endBeat: end,
-      offsetSec: audio.offsetSec,
+      offsetSec: audio.offsetSec + (start - clip.start) * 60 / project.tempo,
       gain: audio.gain,
     });
   }

@@ -6,10 +6,10 @@
  */
 import { StudioProcessor } from '../audio/studio-processor.js';
 import { buildSessionPlan } from '../core/session';
-import { decodeAssetPcm } from '../core/audio-asset';
 import { beatsToSeconds } from '../core/tempo';
 import { encodeWav } from '../core/wav';
 import type { Project } from '../core/types';
+import { exportAssets } from '../core/export-assets';
 
 export interface AmbientRenderOptions {
   sampleRate?: number;
@@ -26,6 +26,8 @@ export interface AmbientRenderResult {
 }
 
 export function renderAmbient(project: Project, opts: AmbientRenderOptions = {}): AmbientRenderResult {
+  const dependencies = exportAssets(project);
+  if (dependencies.banks.size) throw new Error('此同步渲染器尚不支持加载采样库，请使用工作站 WAV 导出。');
   const sampleRate = opts.sampleRate ?? 48000;
   const plan = buildSessionPlan(project);
   const seconds = beatsToSeconds(plan.endBeat, project.tempo) + (opts.tailSeconds ?? 1.6);
@@ -33,10 +35,8 @@ export function renderAmbient(project: Project, opts: AmbientRenderOptions = {})
 
   const sp = new StudioProcessor({ sampleRate });
 
-  // 素材先于事件下发；缺失 PCM 的素材不注册，对应片段将被静默跳过
-  for (const asset of project.audioAssets || []) {
-    const channels = decodeAssetPcm(asset);
-    if (!channels) continue;
+  // Missing audible assets are rejected before rendering.
+  for (const { asset, channels } of dependencies.assets) {
     sp.receive({ type: 'asset', assetId: asset.id, sampleRate: asset.sampleRate, channels });
   }
   // 轨道消息与实时播放共用同一构建函数：完整混音保留 mute/solo

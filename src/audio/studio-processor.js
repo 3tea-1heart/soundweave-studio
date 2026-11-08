@@ -342,7 +342,7 @@ const TYPE_DEFAULTS = {
 };
 
 function defaultParams(type) {
-  return Object.assign({}, TYPE_DEFAULTS[type] || TYPE_DEFAULTS.synth);
+  return Object.assign({legato: 0, glide: 0, sampleRelease: 0.14, loopFade: 0, velocityCurve: 1}, TYPE_DEFAULTS[type] || TYPE_DEFAULTS.synth);
 }
 
 /**
@@ -643,9 +643,17 @@ class SynthVoice extends Voice {
     this.ampScale = 0.34 + 0.66 * velocity;
     // 三个失谐振荡器叠成小型的 unison 组；对称失谐 + 固定错相，
     // 保证任何时刻基频都不会被随机相位抵消（否则测音与听感都会出现倍频假象）
+    this.glidePitch = pitch;
+    this.glideTarget = pitch;
+    this.glideRemaining = 0;
+    this.bendSemi = 0;
+    this.heldNotes = [{pitch,velocity,id:noteId,remaining:Infinity}];
+    this.ampTarget = this.ampScale;
     this.voiceCount = 3;
     this.det = [-p.detune, 0, p.detune];
-    this.oscP = [0, 0.25, 0.75];
+    // 无失谐（detune≈0）时三振荡器同相叠加，等同单振荡器满幅度，用于 chiptune 等纯净数字音色；
+    // 有失谐时保持固定错相，避免基频被随机相位抵消造成倍频假象。
+    this.oscP = (p.detune || 0) < 0.5 ? [0, 0, 0] : [0, 0.25, 0.75];
     this.subP = 0;
     this.lfoP = this.rng.next();
     this.f1 = new SVF();
@@ -653,7 +661,35 @@ class SynthVoice extends Voice {
     this.dc = new DCBlock();
   }
   retune(semi) {
-    this.f0 = this.baseF0 * Math.pow(2, semi / 12);
+    this.bendSemi = semi;
+    this.f0 = mtof(this.glidePitch + (this.track.p.octave || 0) + semi);
+  }
+  setDuration(frames) {
+    super.setDuration(frames);
+    this.heldNotes[this.heldNotes.length-1].remaining = frames > 0 ? frames : Infinity;
+  }
+  release() { this.heldNotes.length = 0; super.release(); }
+  releaseKey(id) {
+    const current = this.noteId;
+    this.heldNotes = this.heldNotes.filter(n => n.id !== id);
+    if (id !== current) return;
+    const previous = this.heldNotes[this.heldNotes.length-1];
+    if (previous) this.connectNote(previous.pitch, previous.velocity, previous.id, previous.remaining, false);
+    else this.release();
+  }
+  connectNote(pitch, velocity, id, frames, remember = true) {
+    if (remember) {
+      this.heldNotes = this.heldNotes.filter(n => n.id !== id);
+      this.heldNotes.push({pitch,velocity,id,remaining:frames > 0 ? frames : Infinity});
+    }
+    this.pitch = pitch; this.noteId = id;
+    this.glideTarget = pitch;
+    const distance = this.track.p.glideRate >= 0.5 ? Math.abs(pitch - this.glidePitch) / 12 : 1;
+    this.glideRemaining = Math.round(clamp(finite(this.track.p.glide, 0), 0, 2) * distance * this.sr);
+    if (!this.glideRemaining) this.glidePitch = pitch;
+    this.samples = 0; this.durSamples = frames > 0 ? frames : Infinity;
+    this.ampTarget = 0.34 + 0.66 * velocity;
+    // Oscillator phase, filter state and envelopes continue through the connection.
   }
   renderOsc(phase, dt, wave, pw) {
     if (wave === 1) {
@@ -663,6 +699,10 @@ class SynthVoice extends Voice {
       if (p2 >= 1) p2 -= 1;
       v -= blep(p2, dt);
       return v;
+    }
+    if (wave === 2) {
+      // 三角波：谐波按 1/n² 衰减，混叠可忽略，无需 blep 抗混叠
+      return 1 - 4 * Math.abs(phase - 0.5);
     }
     return 2 * phase - 1 - blep(phase, dt);
   }
@@ -678,15 +718,21 @@ class SynthVoice extends Voice {
     const subAmt = p.sub || 0;
     const det = this.det;
     const oscP = this.oscP;
-    const ampScale = this.ampScale;
+
     let g = svfG(baseCut, this.sr);
     let gTarget = g;
-    const dt0 = this.f0 / this.sr;
+
     for (let i = 0; i < n; i++) {
       if (this.env.stage === 0) {
         this.done = true;
         break;
       }
+      if (this.glideRemaining > 0) {
+        this.glidePitch += (this.glideTarget - this.glidePitch) / this.glideRemaining;
+        this.glideRemaining--;
+      }
+      this.f0 = mtof(this.glidePitch + (p.octave || 0) + this.bendSemi);
+      const dt0 = this.f0 / this.sr;
       const env = this.env.tick();
       this.lfoP += lfoRate / this.sr;
       if (this.lfoP >= 1) this.lfoP -= 1;
@@ -716,11 +762,20 @@ class SynthVoice extends Voice {
       s = this.f2.run(s, g, k * 1.28);
       s = tanhFast(s * (1 + drive * 3.4)) * (1 - drive * 0.32);
       s = this.dc.run(s);
-      let amp = env * ampScale;
+      this.ampScale += (this.ampTarget - this.ampScale) * (1 - Math.exp(-1 / (0.008 * this.sr)));
+      let amp = env * this.ampScale;
       if (p.tremolo > 0) amp *= 1 - p.tremolo * 0.52 * (0.5 + 0.5 * lfo);
       buf[i] += s * amp;
       this.samples++;
-      if (!this.released && this.samples >= this.durSamples) this.release();
+      if (!this.released) {
+        for (const held of this.heldNotes) held.remaining--;
+        this.heldNotes = this.heldNotes.filter(n => n.remaining > 0);
+        if (!this.heldNotes.some(n => n.id === this.noteId)) {
+          const previous = this.heldNotes[this.heldNotes.length-1];
+          if (previous) this.connectNote(previous.pitch,previous.velocity,previous.id,previous.remaining,false);
+          else this.release();
+        }
+      }
     }
   }
 }
@@ -962,8 +1017,9 @@ class SampleVoice extends Voice {
     this.loopEnd = sample.loopEnd;
     this.loopLen = Math.max(1, this.loopEnd - this.loopStart);
     this.velGain = 0.78 + 0.22 * velocity;
+    this.crossfade = Math.min(this.loopLen / 4, Math.max(0, finite(track.p.loopFade, 0)) * sr);
     // 力度差已由采样层表决定，这里只补一层轻微包络，避免同层不同力度完全同响度
-    this.env.config(0.004, 0, 1, 0.14);
+    this.env.config(0.004, 0, 1, clamp(finite(track.p.sampleRelease, 0.14), 0.02, 2));
     this.env.trigger();
     this.piece = DRUM_MAP[pitch] || null;
   }
@@ -986,11 +1042,19 @@ class SampleVoice extends Voice {
       }
       const i0 = p | 0;
       const f = p - i0;
-      const s = (d[i0] + (d[i0 + 1] - d[i0]) * f) * 3.0517578125e-5;
+      let value = d[i0] + (d[i0 + 1] - d[i0]) * f;
+      if (this.crossfade > 0 && p >= this.loopEnd - this.crossfade && p < this.loopEnd) {
+        const blend = (p - this.loopEnd + this.crossfade) / this.crossfade;
+        const head = this.loopStart + p - this.loopEnd + this.crossfade;
+        const h = Math.floor(head), frac = head - h;
+        const other = d[h] + (d[Math.min(h+1,last)] - d[h]) * frac;
+        value = value * (1-blend) + other * blend;
+      }
+      const s = value * 3.0517578125e-5;
       buf[i] += s * env * this.velGain;
       this.pos = p + this.rate;
       if (this.loopEnd > 0 && this.pos >= this.loopEnd) {
-        this.pos = this.loopStart + ((this.pos - this.loopEnd) % this.loopLen);
+        this.pos = this.loopStart + this.crossfade + ((this.pos - this.loopEnd) % (this.loopLen - this.crossfade));
       }
       this.samples++;
       if (!this.released && this.samples >= this.durSamples) this.release();
@@ -1070,29 +1134,29 @@ class Track {
     // 否则下一个音会用旧参数起音（预设试听的第一个音、切换音色后的第一个音都会失真）
     if (!this.hasActiveVoices()) Object.assign(this.p, clean);
   }
-  smooth() {
-    const sp = 0.1;
+  smooth(n = 128) {
+    const sp = 1 - Math.pow(0.9, n / 128);
     for (const k in this.target) {
       const tv = this.target[k];
       const cv = this.p[k];
       if (typeof cv === 'number' && typeof tv === 'number') this.p[k] = cv + (tv - cv) * sp;
       else this.p[k] = tv;
     }
-    this.volume += (this.volumeTarget - this.volume) * 0.1;
-    this.pan += (this.panTarget - this.pan) * 0.1;
-    this.sendRev += (this.sendRevTarget - this.sendRev) * 0.1;
-    this.sendDelay += (this.sendDelayTarget - this.sendDelay) * 0.1;
-    this.toneS += (this.toneLP - this.toneS) * 0.1;
-    this.driveS += (this.drive - this.driveS) * 0.1;
-    this.chorusS += (this.chorus - this.chorusS) * 0.1;
-    this.bend += (this.bendTarget - this.bend) * 0.25;
+    this.volume += (this.volumeTarget - this.volume) * sp;
+    this.pan += (this.panTarget - this.pan) * sp;
+    this.sendRev += (this.sendRevTarget - this.sendRev) * sp;
+    this.sendDelay += (this.sendDelayTarget - this.sendDelay) * sp;
+    this.toneS += (this.toneLP - this.toneS) * sp;
+    this.driveS += (this.drive - this.driveS) * sp;
+    this.chorusS += (this.chorus - this.chorusS) * sp;
+    this.bend += (this.bendTarget - this.bend) * (1 - Math.pow(0.75, n / 128));
     if (Math.abs(this.bendTarget - this.bend) < 0.0004) this.bend = this.bendTarget;
     // 只在弯音真正变化时重算振子增量（钢琴 5 个泛音 × 最多 24 声部，代价可控）
     if (this.bend !== this.appliedBend) {
       for (const v of this.voices) if (!v.done) v.retune(this.bend);
       this.appliedBend = this.bend;
     }
-    this.pressure += (this.pressureTarget - this.pressure) * 0.12;
+    this.pressure += (this.pressureTarget - this.pressure) * (1 - Math.pow(0.88, n / 128));
     const a = (clamp(this.pan, -1, 1) + 1) * Math.PI * 0.25;
     this.panGain[0] = Math.cos(a) * Math.SQRT2;
     this.panGain[1] = Math.sin(a) * Math.SQRT2;
@@ -1145,8 +1209,13 @@ class Track {
     const frames = Number.isFinite(durFrames) && durFrames > 0 ? durFrames : 0;
     const type = this.type;
     let v;
-    const sample = this.pickSample(pitch, vel);
-    if (sample) v = new SampleVoice(this.sr, this, pitch, vel, noteId, articulation, seed, sample);
+    if ((type === 'synth' || type === 'bass') && !this.sampleBank && this.p.legato >= 0.5) {
+      const active = this.voices.find(v => v instanceof SynthVoice && !v.done && !v.released && v.src === (src || 'transport') && v.gen === gen);
+      if (active) { active.connectNote(pitch, vel, noteId, frames); return active; }
+    }
+    const sampleVel = Math.pow(vel, clamp(finite(this.p.velocityCurve, 1), 0.5, 2));
+    const sample = this.pickSample(pitch, sampleVel);
+    if (sample) v = new SampleVoice(this.sr, this, pitch, sampleVel, noteId, articulation, seed, sample);
     else if (type === 'ep') v = new EpVoice(this.sr, this, pitch, vel, noteId, articulation, seed);
     else if (type === 'guitar') v = new GuitarVoice(this.sr, this, pitch, vel, noteId, articulation, seed);
     else if (type === 'piano') v = new PianoVoice(this.sr, this, pitch, vel, noteId, articulation, seed);
@@ -1167,7 +1236,10 @@ class Track {
     return v;
   }
   noteOff(noteId) {
-    for (const v of this.voices) if (v.noteId === noteId) v.release();
+    for (const v of this.voices) {
+      if (v instanceof SynthVoice) v.releaseKey(noteId);
+      else if (v.noteId === noteId) v.release();
+    }
   }
   /** 只释放指定来源（且非当前代际）的声部，互不干扰 */
   releaseSource(src, gen) {
@@ -1300,46 +1372,65 @@ class StudioProcessor {
     // 自动恢复次数：主线程据此提示“引擎已自愈”，而不是静默失声
     this.recoveries = 0;
     this._pendingMessages = [];
+    this.batchingEvents = false;
     this.postMessage = options.post || (() => {});
   }
   receive(msg) {
     if (msg && msg.type) this._pendingMessages.push(msg);
   }
-  // called by worklet wrapper / test harness once per 128-sample quantum
+  // Render half-open sample intervals, applying events only at their exact frame.
   processBlock(outChannels) {
-    const n = this.blockLen;
-    const outL = outChannels[0];
-    const outR = outChannels.length > 1 ? outChannels[1] : outChannels[0];
-    const L = this.outBufL;
-    const R = this.outBufR;
-    for (let i = 0; i < n; i++) {
-      L[i] = 0;
-      R[i] = 0;
-      this.sendL[i] = 0;
-      this.sendD[i] = 0;
-    }
+    const n = outChannels[0].length;
     if (this._pendingMessages.length) {
+      this.batchingEvents = true;
       for (const m of this._pendingMessages) this.handleMessage(m);
+      this.batchingEvents = false;
+      // Offline jobs arrive as whole batches. Sort once, never truncate valid events.
+      this.events.sort((a, b) => (Number.isFinite(a.frame) ? a.frame : -Infinity) - (Number.isFinite(b.frame) ? b.frame : -Infinity));
       this._pendingMessages.length = 0;
     }
-    const blockEnd = this.frame + n;
-    // 事件队列安全出队：非有限帧（历史坏消息）直接丢弃，不能让它卡住队首导致全局失声
-    let guard = 0;
-    while (this.events.length && guard++ < 8192) {
-      const head = this.events[0];
-      if (!Number.isFinite(head.frame)) {
-        this.events.shift();
-        continue;
+    const start = this.frame, end = start + n;
+    let offset = 0, consumed = 0, peak = 0;
+    while (consumed < this.events.length) {
+      const ev = this.events[consumed];
+      if (!Number.isFinite(ev.frame)) { consumed++; continue; }
+      if (ev.frame >= end) break;
+      const at = Math.max(start + offset, ev.frame);
+      if (at > start + offset) {
+        peak = Math.max(peak, this.renderSegment(outChannels, offset, at-start-offset));
+        offset = at-start;
       }
-      if (head.frame > blockEnd) break;
-      this.events.shift();
-      this.applyEvent(head);
+      this.applyEvent(ev);
+      consumed++;
     }
-    this.volume += (this.volumeTarget - this.volume) * 0.08;
+    if (consumed) this.events.splice(0, consumed);
+    if (offset < n) peak = Math.max(peak, this.renderSegment(outChannels, offset, n-offset));
+    // 长反馈链路（混响/延迟/隔直）一旦吃到 NaN 会永久输出静音，
+    // 每块检查一次状态，坏了就重建；界面上的播放状态不受影响，所以必须自动恢复
+    if (!isFinite(this.volume)
+      || !isFinite(this.dcL.y1) || !isFinite(this.dcR.y1)
+      || !isFinite(this.reverb.outL) || !isFinite(this.delay.outL)) {
+      this.resetMasterState();
+    }
+    this.frame += n;
+    this.levelTimer += n;
+    if (this.levelTimer >= 8192) {
+      this.levelTimer = 0;
+      const tracks = this.tracks.map((t) => Math.min(1, t.peak));
+      this.postMessage({ type: 'levels', peak: Math.min(1, peak), tracks });
+      this.masterPeak = 0;
+    }
+  }
+  renderSegment(outChannels, offset, n) {
+    const outL = outChannels[0];
+    const outR = outChannels[1] || outL;
+    const L = this.outBufL, R = this.outBufR;
+    for (let i=0;i<n;i++) { L[i]=0; R[i]=0; this.sendL[i]=0; this.sendD[i]=0; }
+    this.volume += (this.volumeTarget - this.volume) * (1 - Math.pow(0.92, n / 128));
     let anySolo = false;
     for (const tr of this.tracks) if (tr.solo) anySolo = true;
     for (const tr of this.tracks) {
-      tr.smooth();
+      tr.smooth(n);
       const audible = !tr.mute && (anySolo ? tr.solo : true);
       tr.renderBlock(L, R, this.sendL, this.sendD, audible, n);
     }
@@ -1368,24 +1459,10 @@ class StudioProcessor {
     }
     this.renderClicks(L, R, n);
     for (let i = 0; i < n; i++) {
-      outL[i] = L[i];
-      if (outChannels.length > 1) outR[i] = R[i];
+      outL[offset + i] = L[i];
+      if (outChannels.length > 1) outR[offset + i] = R[i];
     }
-    // 长反馈链路（混响/延迟/隔直）一旦吃到 NaN 会永久输出静音，
-    // 每块检查一次状态，坏了就重建；界面上的播放状态不受影响，所以必须自动恢复
-    if (!isFinite(this.volume)
-      || !isFinite(this.dcL.y1) || !isFinite(this.dcR.y1)
-      || !isFinite(this.reverb.outL) || !isFinite(this.delay.outL)) {
-      this.resetMasterState();
-    }
-    this.frame += n;
-    this.levelTimer += n;
-    if (this.levelTimer >= 8192) {
-      this.levelTimer = 0;
-      const tracks = this.tracks.map((t) => Math.min(1, t.peak));
-      this.postMessage({ type: 'levels', peak: Math.min(1, peak), tracks });
-      this.masterPeak = 0;
-    }
+    return peak;
   }
   /** 重建总线上的长反馈状态（混响/延迟/隔直/音量平滑） */
   resetMasterState() {
@@ -1618,9 +1695,12 @@ class StudioProcessor {
     if (m.chorus !== undefined) tr.chorus = clamp(finite(m.chorus, tr.chorus), 0, 1);
   }
   sortEvents() {
-    if (this.events.length > 1) this.events.sort((a, b) => a.frame - b.frame);
-    // 极端情况下（长时间不同步）队列不应无限增长，只保留最近的排程
-    if (this.events.length > 8192) this.events.splice(0, this.events.length - 8192);
+    if (this.batchingEvents) return;
+    if (this.events.length > 1) {
+      const last = this.events[this.events.length - 1];
+      if (!Number.isFinite(last.frame) || this.events[this.events.length - 2].frame > last.frame)
+        this.events.sort((a, b) => (Number.isFinite(a.frame) ? a.frame : -Infinity) - (Number.isFinite(b.frame) ? b.frame : -Infinity));
+    }
   }
   applyEvent(ev) {
     if (ev.kind === 'note') {
@@ -1654,7 +1734,12 @@ if (typeof registerProcessor === 'function') {
         post: (msg) => this.port.postMessage(msg),
       });
       this.lastErrorFrame = -Infinity;
-      this.port.onmessage = (e) => this.sp.receive(e.data);
+      this.port.onmessage = (e) => {
+        // MessagePort delivery and offline rendering are separate tasks. Acknowledge
+        // that every preceding resource/event has reached this processor first.
+        if (e.data?.type === 'prepareBarrier') this.port.postMessage({type:'prepared'});
+        else this.sp.receive(e.data);
+      };
     }
     process(inputs, outputs) {
       const out = outputs[0];

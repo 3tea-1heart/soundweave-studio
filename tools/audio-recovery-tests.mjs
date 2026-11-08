@@ -159,7 +159,7 @@ function peakBetween(x, fromSec, toSec) {
     sp.events.push({ frame: 1000 + i, kind: 'note', track: 0, pitch: 60, velocity: 0.7, id: `n${i}` });
   }
   sp.sortEvents();
-  check('事件队列被限制在 8192 条以内', sp.events.length <= 8192, String(sp.events.length));
+  check('合法离线事件超过 8192 条仍全部保留', sp.events.length === 9000 && sp.events[0].id === 'n0', String(sp.events.length));
 }
 
 // 7) Worklet 渲染异常：自愈、上报、节点继续工作

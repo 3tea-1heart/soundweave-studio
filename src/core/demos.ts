@@ -1,5 +1,5 @@
 import type { Project, Track, Clip } from './types';
-import { createTrack, uid } from './project';
+import { createTrack, uid, createEmptyProject, createClip, createNote } from './project';
 import { presetById } from './presets';
 import { mergeParams } from './instrument-defaults';
 import { blockById, cloneBlockNotes } from './blocks';
@@ -171,6 +171,15 @@ function demoMorningMist(): Project {
 }
 
 export const DEMOS: Array<{ id: string; name: string; description: string; build: () => Project }> = [
+  { id: 'expression-lab', name: '乐句实验室 · 连奏与滑音', description: '同一句旋律：前半多音，后半连奏。打开合成器检查器调节连奏与滑音，试听包络和音高的衔接。', build: () => {
+    const p = createEmptyProject(); p.name = '乐句实验室'; p.tempo = 100; p.loop = {enabled:true,start:0,end:16};
+    p.tracks = p.tracks.slice(0,1); const t=p.tracks[0];
+    t.name='连奏主音'; t.instrument={presetId:'lead-bright',type:'synth',params:mergeParams('synth',{legato:1,glide:0.15,cutoff:1800,detune:3})};
+    t.automation=[{paramId:'param:legato',points:[{beat:0,value:0},{beat:7.99,value:0},{beat:8,value:1},{beat:16,value:1}]}];
+    const c=createClip(t.id,0,16,'同乐句 · 前多音 / 后连奏');
+    for (const start of [0,8]) [60,64,67,72,71,67,64,60].forEach((pitch,i)=>c.notes.push(createNote(pitch,start+i,1.2,0.7)));
+    p.clips=[c]; return p;
+  } },
   { id: 'demo-night', name: '夜航 Lo-fi', description: '88 BPM，电钢与吉他的慢速律动，5 轨 16 小节。', build: demoNightFlight },
   { id: 'demo-city', name: 'City Pulse', description: '122 BPM，合成器与电子鼓的都市舞曲，5 轨 16 小节。', build: demoCityPulse },
   { id: 'demo-morning', name: '晨雾', description: '76 BPM，钢琴与氛围铺底的抒情段落，5 轨 16 小节。', build: demoMorningMist },

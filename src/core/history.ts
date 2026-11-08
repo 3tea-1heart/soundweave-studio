@@ -3,17 +3,27 @@ import { cloneProject } from './project';
 
 /** 快照式撤销/重做（工程规模小，快照简单可靠） */
 export class History {
+  private data = new Map<string, string>();
+  private snapshot(p: Project): Project {
+    for (const a of p.audioAssets || []) if (a.data) this.data.set(a.id, a.data);
+    return cloneProject({ ...p, audioAssets: (p.audioAssets || []).map(({data, ...meta}) => meta) });
+  }
+  private restore(p: Project): Project {
+    const copy = cloneProject(p);
+    for (const a of copy.audioAssets || []) a.data = this.data.get(a.id);
+    return copy;
+  }
   private stack: Project[] = [];
   private index = -1;
   private limit = 60;
 
   reset(project: Project): void {
-    this.stack = [cloneProject(project)];
+    this.data.clear(); this.stack = [this.snapshot(project)];
     this.index = 0;
   }
 
   push(project: Project): void {
-    const snap = cloneProject(project);
+    const snap = this.snapshot(project);
     if (this.index >= 0 && JSON.stringify(this.stack[this.index]) === JSON.stringify(snap)) return;
     this.stack = this.stack.slice(0, this.index + 1);
     this.stack.push(snap);
@@ -28,13 +38,13 @@ export class History {
   undo(): Project | null {
     if (this.index <= 0) return null;
     this.index--;
-    return cloneProject(this.stack[this.index]);
+    return this.restore(this.stack[this.index]);
   }
 
   redo(): Project | null {
     if (this.index >= this.stack.length - 1) return null;
     this.index++;
-    return cloneProject(this.stack[this.index]);
+    return this.restore(this.stack[this.index]);
   }
 
   get canUndo(): boolean {

@@ -34,6 +34,7 @@ export class Scheduler {
   private schedBeat = 0;
   private scheduledUntil = 0;
   private passSeq = 0;
+  private chasePending = true;
 
   // 节拍器游标
   private clickAudio = 0;
@@ -208,6 +209,7 @@ export class Scheduler {
   }
 
   private resetCursors(project: Project, beat: number): void {
+    this.chasePending = true;
     this.schedAudio = this.anchorAudio;
     this.schedBeat = beat;
     this.scheduledUntil = this.anchorAudio;
@@ -295,13 +297,14 @@ export class Scheduler {
         pBeat = project.loop.start;
         cursor = passEndAudio;
         this.passSeq++;
+        this.chasePending = true;
         continue;
       }
       const segEnd = Math.min(horizon, passEndAudio);
       const fromBeat = pBeat + (cursor - pAudio) / spb;
       const toBeat = pBeat + (segEnd - pAudio) / spb;
       const passEndBeat = useLoop ? project.loop.end : Infinity;
-      const notes = plannedNoteStarts(project, fromBeat, toBeat, passEndBeat);
+      const notes = plannedNoteStarts(project, fromBeat, toBeat, passEndBeat, this.chasePending);
       for (const n of notes) {
         this.engine.note(
           n.trackIndex,
@@ -314,7 +317,7 @@ export class Scheduler {
           { src: 'transport', gen: this.transportGen },
         );
       }
-      for (const a of plannedAudioStarts(project, fromBeat, toBeat, passEndBeat)) {
+      for (const a of plannedAudioStarts(project, fromBeat, toBeat, passEndBeat, this.chasePending)) {
         this.engine.audio(
           a.trackIndex,
           a.assetId,
@@ -327,6 +330,7 @@ export class Scheduler {
         );
       }
       cursor = segEnd;
+      this.chasePending = false;
     }
     this.schedAudio = pAudio;
     this.schedBeat = pBeat;

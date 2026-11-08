@@ -5,6 +5,7 @@ import { beatsToSeconds } from './tempo';
 import { buildSessionPlan, PREVIEW_TRACK_INDEX as PREVIEW_TRACK, trackMessage } from './session';
 import { presetTrackFx } from './presets';
 import { fetchBank, bankById, type LoadedBank } from './sample-bank';
+import { exportAssets } from './export-assets';
 
 const WORKLET_NAME = 'soundweave-studio';
 
@@ -349,6 +350,12 @@ export class AudioEngine {
   }
 
   async renderOffline(project: Project, opts: OfflineOptions = {}): Promise<AudioBuffer> {
+    // Freeze edits and resolve all audible resources before allocating a render context.
+    project = structuredClone(project);
+    const dependencies = exportAssets(project, opts.onlyTrack);
+    for (const id of dependencies.banks) {
+      if (!await this.ensureBank(id)) throw new Error(`无法导出：采样库 ${id} 加载失败，请检查资源后重试。`);
+    }
     const sampleRate = opts.sampleRate || 48000;
     const plan = buildSessionPlan(project, { onlyTrack: opts.onlyTrack });
     const seconds = beatsToSeconds(plan.endBeat, project.tempo) + (opts.tailSeconds ?? 1.6);
@@ -367,22 +374,15 @@ export class AudioEngine {
     });
     node.connect(ctx.destination);
 
-    // 采样音源：离线渲染用同一套采样库；缺库时对应轨道自动退回合成音源
-    const bankIds = new Set<string>();
-    for (const t of project.tracks.slice(0, 15)) {
-      if (t.instrument.sampleBank) bankIds.add(t.instrument.sampleBank);
-    }
-    for (const id of bankIds) {
-      const ok = await this.ensureBank(id);
+    // Dependency checks above guarantee that export never silently substitutes a bank.
+    for (const id of dependencies.banks) {
       const bank = this.bankCache.get(id);
-      if (ok && bank) this.postBank(node, bank);
+      if (bank) this.postBank(node, bank);
     }
 
     const post = (msg: Record<string, unknown>) => node.port.postMessage(msg);
-    // 素材先于事件下发；缺失 PCM 的素材不注册，对应片段将被静默跳过
-    for (const asset of project.audioAssets || []) {
-      const channels = decodeAssetPcm(asset);
-      if (!channels) continue;
+    // Register validated audible assets before events.
+    for (const { asset, channels } of dependencies.assets) {
       post({ type: 'asset', assetId: asset.id, sampleRate: asset.sampleRate, channels });
     }
     // 轨道消息与实时播放共用同一构建函数：完整混音保留 mute/solo，分轨规则由计划决定
@@ -433,6 +433,13 @@ export class AudioEngine {
       });
     }
 
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('离线音频引擎准备超时')), 15000);
+      node.port.onmessage = (event) => {
+        if (event.data?.type === 'prepared') { clearTimeout(timer); resolve(); }
+      };
+      node.port.postMessage({type:'prepareBarrier'});
+    });
     const buffer = await ctx.startRendering();
     return buffer;
   }
